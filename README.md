@@ -21,6 +21,10 @@ Detail lives in `docs/`: [API](docs/api.md), [what is stored](docs/data-model.md
   waits for ABB, who approves it, rejects it with a reason or asks the requester for information;
   the requester answers, or contests a rejection. What ABB requests itself is applied at once,
   unless it conflicts with a newer value: then it waits for ABB's goedkeuring like any other.
+- **The other side is told by e-mail.** When a step is stored on a request that waits, the service
+  writes the mails the configuration lists for it: the person who submitted the request hears of
+  ABB's steps, ABB of the requester's, a technical address of a failed apply. A mail holds the
+  status, the next step and a link to the request. What is applied at once mails nobody.
 - **Edits are history, not requests to act on.** They are kept, with every value they changed, but
   the list leaves them out unless asked (`filter[kind]=edit`); an edit that changes nothing is not
   stored at all.
@@ -231,6 +235,8 @@ flowchart LR
   Service -->|scope: read| Public
   Service -->|scope: read + write| CR[("change-requests graph<br/>requests, steps, versions, states")]
   Service -->|scope: read| Sessions[("sessions graph")]
+  Service -->|scope: read| Users[("users graph<br/>persons and accounts of ACM/IDM")]
+  Service -->|scope: write| Mails[("mail graph<br/>the outbox")]
 ```
 
 - The template sends `DEFAULT_MU_AUTH_SCOPE` with every query, together with the user's session,
@@ -238,6 +244,10 @@ flowchart LR
 - Nobody else has a write grant on the organisation data: a direct POST, PATCH or DELETE on a
   resource route is refused.
 - Needs mu-identifier 1.11.0 or later, which strips `mu-auth-scope` from browser requests.
+- The service finds the person of a session, and the e-mail address of the person who submitted a
+  request, in the graphs its scope reads. So the login must store its persons and accounts in a
+  graph the scope reads: one graph for all of them, not one per organisation, because ABB's step
+  on a request needs the address of a person of another organisation.
 - Who may do what is decided by the rules in `policies/`: an organisation edits itself and
   registers events about itself, a gemeente, OCMW, provincie or AVI requests the organisations it
   manages, ABB does everything and alone decides; the requester answers and contests. Who sees a
@@ -257,6 +267,14 @@ The sparql-parser configuration and the facts it rests on are in
 | `CONFIG_FILE` | `/config/change-requests.json` | the aggregates, what may be registered and by whom, the visibility and the ABB organisation (below) |
 | `MAX_BODY_SIZE` | `5mb` in the image (the template's default is `100kb`) | body limit; a mounted development checkout must set it itself |
 | `SPARQL_MAX_ROWS` | `10000` | Virtuoso's row limit; queries are batched to stay under it |
+| `EMAIL_FROM` | none | the sender of the mails, an address or `Name <address>`; without it nothing is sent |
+| `EMAIL_BASE_URL` | none | where the requester reaches the frontend (`https://…`, no path); without it nothing is sent |
+| `EMAIL_BASE_URL_ABB` | `EMAIL_BASE_URL` | where ABB reaches the frontend, when that is another host |
+| `EMAIL_TO_ABB` | none | the mailbox of ABB, one address without a name; without it ABB gets no mail |
+| `EMAIL_TO_TECHNICAL` | none | who hears of a failed apply, one address; without it nobody does |
+| `EMAIL_REDIRECT_TO` | none | test environments: every mail goes to this address instead and names who it was meant for |
+| `EMAIL_GRAPH` | `http://mu.semte.ch/graphs/system/email` | the graph of the stack's mailbox |
+| `EMAIL_FOLDER_URI` | `http://data.lblod.info/id/mail-folders/2` | its outbox folder |
 
 ```json
 {
@@ -280,7 +298,17 @@ The sparql-parser configuration and the facts it rests on are in
   },
   "creatableClassifications": { "<classification of a gemeente>": ["<AGB>", "<projectvereniging>", "…"], "<OCMW>": ["…"] },
   "pendingVisibleTo": "everyone",
-  "abbUri": "http://data.lblod.info/id/bestuurseenheden/141d9d6b-54af-4d17-b313-8d1c30bc3f5b"
+  "abbUri": "http://data.lblod.info/id/bestuurseenheden/141d9d6b-54af-4d17-b313-8d1c30bc3f5b",
+  "notifications": {
+    "requestPath": "/aanvragen/{{id}}",
+    "kinds": ["creation", "change-event"],
+    "mails": [
+      { "step": "indiening", "to": "requester", "subject": "…", "text": ["Beste,", "", "… {{organisation}} …", "", "{{link}}"] },
+      { "step": "intrekking", "by": "requester", "to": "abb", "subject": "…", "text": "…" },
+      { "status": "afgehandeld", "to": "requester", "subject": "…", "text": "…" },
+      { "status": "mislukt", "kinds": ["edit", "creation", "change-event"], "to": "technical", "subject": "… {{id}} …", "text": "…" }
+    ]
+  }
 }
 ```
 
@@ -298,6 +326,7 @@ request all of them), the change-event type of the oprichting every creation car
 classifications registered without a KBO number. `creatableClassifications` is the "Wie beheert"
 table: which classification an organisation may request, by the classification it has itself.
 `pendingVisibleTo` (required) is `everyone` or `involved`: who sees a request that still waits.
+`notifications` (optional) lists the mails: see [E-mail notifications](#e-mail-notifications).
 The operations are applied in the order they are listed, so a create comes before the record that
 links it; a new record is linked from the side the backend stores the link on, since an inverse
 relationship of a create is not written (a change event's `results`, a decision activity's
@@ -307,11 +336,61 @@ relationship of a create is not written (a change event's `results`, a decision 
 the resources model and the frontend (and the `writable` list of its aggregate, where it has one); a
 new type is added to its aggregate.
 
+## E-mail notifications
+
+When the service stores a step, it writes the mails the configuration lists for that step into the
+outbox of the stack's mailbox (`nmo:Email`, with the step as `dct:references`), and
+[deliver-email-service](https://github.com/redpencilio/deliver-email-service) sends them. Which
+step mails whom, and what a mail says, is configuration, not code.
+
+Each entry of `notifications.mails` is one mail:
+
+| Field | Meaning |
+| --- | --- |
+| `step` | the type of the stored step: `indiening`, `informatievraag`, `informatieantwoord`, `afkeuring`, `betwisting`, `intrekking`, `afhandeling`, `hertoepassing`. Not `goedkeuring`: an approval is reported once it is applied, as its `afhandeling` |
+| `status` | the outcome of the step: `afgehandeld` (applied, after an approval or a re-apply), `mislukt` (the apply failed), `ingediend`, `informatie-gevraagd`, `afgekeurd`, `ingetrokken`. A mail names a step, a status or both. |
+| `by` | who took the step: `requester`, `abb` or `service`; left out when it does not matter |
+| `kinds` | the kinds of request the mail is for; by default the `kinds` of the block, by default all |
+| `to` | `requester` (the person who submitted the request), `abb` or `technical` |
+| `subject`, `text` | the mail; `text` is a string or an array of lines. `{{link}}` is the page of the request (`requestPath` on `EMAIL_BASE_URL`), `{{organisation}}` the name of the organisation the request is about (on one line, cut at 200 characters), `{{id}}` the id of the request |
+
+- **The requester is one person:** the one who submitted the request, also when a colleague
+  answers or contests. Their address is the `foaf:email` the login stores on the person
+  (acmidm-login-service with `ENABLE_EMAIL_CLAIM`), looked up when the mail is written.
+- **Known limitation: one address per person.** ACM/IDM gives an address per organisation a person
+  works for; the login keeps one per person, so someone who logs in for several organisations gets
+  every mail at one address.
+- **No address, no mail.** A person without an address, an unset `EMAIL_TO_ABB` or
+  `EMAIL_TO_TECHNICAL`: that mail is left out and logged, the others are written.
+- **What is applied at once mails nobody:** an edit, or what ABB requests itself. Only a failed
+  apply sets off its mail, whatever the kind.
+- **What ABB requests itself has no validation flow, and mails nobody.** That also holds when
+  such a request waited for a review of its conflicts, or when its apply failed and ABB took it
+  up again: neither the person at ABB who submitted it nor ABB's mailbox is mailed. A failed
+  apply reaches the technical address.
+- **A mail never fails a step.** An error while writing a mail is logged and the mail is lost; the
+  request and its step stand. The mails of a step are written before its answer is sent.
+- **A step that fails sets off no mail.** The mails go through the same triplestore as the step.
+  The exception is a failed apply: the technical address is told also when the failure itself
+  could not be recorded.
+- **Nothing is sent by default.** The service sends mails only when the configuration lists them,
+  `EMAIL_FROM` and `EMAIL_BASE_URL` are set, and every address is one address (`EMAIL_TO_ABB`,
+  `EMAIL_TO_TECHNICAL`, `EMAIL_REDIRECT_TO`; a name or a list is refused); its start-up log says
+  which.
+- **Test environments** set `EMAIL_REDIRECT_TO`: every mail goes to that address, with the address
+  it was meant for in front of its subject.
+- **A subject is cut at 250 characters and a text at 3500.** sparql-parser stores a longer literal
+  as a file, and the mail would hold the address of that file.
+
+A typo in a field name, a step, a status, a recipient or a placeholder stops the service at
+start-up, and the log names the entry and the field. A stack checks an edited file by starting
+the service.
+
 ## Development
 
 ```sh
 npm run setup    # once: the template's node_modules, its `mu` helper and the dev dependencies (needs docker)
-npm test         # 207 unit tests against OP's model, every query they send parsed as SPARQL 1.1;
+npm test         # 238 unit tests against OP's model, every query they send parsed as SPARQL 1.1;
                  # MODEL_DIR=../app-lokale-verkenner/config/resources npm test for app-lokale-verkenner's
 scripts/e2e-mock-login.sh   # the whole flow against a running app-lokale-verkenner (mock-login as two gemeenten and ABB)
 ```

@@ -113,6 +113,27 @@ export const operationKey = (uri) => OPERATION_KEY_BY_URI.get(uri) ?? null;
 // intrekking of a request a newer one replaced), and dct:creator of the errors it records.
 export const SERVICE_AGENT = 'http://lblod.data.gift/services/change-request-service';
 
+// E-mail notifications (lib/notifications.js): the mails are nmo:Email records in the outbox
+// folder of the stack's mailbox, which deliver-email-service sends. The graph and the folder are
+// those every lblod stack uses. The addresses differ per environment and have no default: without
+// a sender or the address of the frontend nothing is sent, nor while a setting cannot be used (an
+// address that is not one address), and a recipient without an address gets no mail.
+// EMAIL_REDIRECT_TO sends every mail to one address instead (test environments).
+export const EMAIL_GRAPH = process.env.EMAIL_GRAPH || 'http://mu.semte.ch/graphs/system/email';
+export const EMAIL_FOLDER_URI = process.env.EMAIL_FOLDER_URI || 'http://data.lblod.info/id/mail-folders/2';
+export const EMAIL_BASE = 'http://data.lblod.info/id/emails/';
+export const EMAIL_SETTINGS = {
+  graph: EMAIL_GRAPH,
+  folder: EMAIL_FOLDER_URI,
+  from: process.env.EMAIL_FROM || '',
+  abb: process.env.EMAIL_TO_ABB || '',
+  technical: process.env.EMAIL_TO_TECHNICAL || '',
+  redirect: process.env.EMAIL_REDIRECT_TO || '',
+  // Where the frontend is reached: by the requester, and by ABB when that is another host.
+  baseUrl: process.env.EMAIL_BASE_URL || '',
+  abbBaseUrl: process.env.EMAIL_BASE_URL_ABB || '',
+};
+
 // The JSON:API type every request target must be, or a subtype of (administrative-units, ...).
 export const TARGET_TYPE = 'organizations';
 

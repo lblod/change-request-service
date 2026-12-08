@@ -6,12 +6,17 @@
 # rejection, contest, approval); everyone sees the requests, only the involved see who and why;
 # edits are the history of the data and are listed only when asked for. It checks these rules too:
 # KBO numbers (normalised, required, claimed again on approval), what the kerngegevens and a
-# vestiging may change, ABB's own stale change event, the limits of the API.
+# vestiging may change, ABB's own stale change event, the limits of the API. On a stack that sends
+# e-mail notifications it also checks which step mails whom (the mails as the service writes them
+# into the outbox, not their delivery); on one that does not, those checks are left out.
 # Every change it makes is put back at the end, also when it is interrupted: the organisations it
 # registered and the change events it applied are removed from the organisation graph (directly in
 # Virtuoso: an organisation is never deleted through a request), the audit stamps of A get their old
 # values, the requests stay as history, and the ones it leaves pending are closed. The change-event
-# types the dev data may lack are inserted for the run and removed again. It writes to Virtuoso
+# types the dev data may lack are inserted for the run and removed again. The mails of the run are
+# removed from the mail graph too, but deliver-email looks every minute and may have sent them by
+# then: about twenty, most of them to EMAIL_TO_ABB. On a stack that can send mail, run it only
+# with EMAIL_REDIRECT_TO set. It writes to Virtuoso
 # directly, so it runs against a SPARQL endpoint on this machine only (E2E_ALLOW_REMOTE=1 overrides).
 # Run it while nobody else writes to the stack: it renames A for a while.
 #
@@ -19,6 +24,7 @@
 #   SPARQL_ENDPOINT  Virtuoso, to look up accounts, check graphs and clean up (default http://localhost:8899/sparql)
 #   ORG_A_LABEL, ORG_B_LABEL  two gemeenten by name (default Aalst and Gent)
 #   ORGS_GRAPH       the graph of the organisation data (default http://mu.semte.ch/graphs/administrative-unit)
+#   USERS_GRAPH      the graph the ACM/IDM login keeps its persons in (default http://mu.semte.ch/graphs/users)
 set -u
 BASE=${BASE_URL:-http://localhost:88}
 SPARQL=${SPARQL_ENDPOINT:-http://localhost:8899/sparql}
@@ -45,6 +51,9 @@ ask() { sparql "ASK { $1 }" | python3 -c "import json,sys; print(json.load(sys.s
 PUBLIC=http://mu.semte.ch/graphs/public
 ORGS=${ORGS_GRAPH:-http://mu.semte.ch/graphs/administrative-unit}
 CRG=http://mu.semte.ch/graphs/change-requests
+MAILG=http://mu.semte.ch/graphs/system/email
+USERS=${USERS_GRAPH:-http://mu.semte.ch/graphs/users}
+NMO=http://www.semanticdesktop.org/ontologies/2007/03/22/nmo#
 CR=http://lblod.data.gift/vocabularies/change-requests/
 RDF=http://www.w3.org/1999/02/22-rdf-syntax-ns#
 DCT=http://purl.org/dc/terms/
@@ -189,6 +198,21 @@ take_step() { # jar request-id step-type [reason] [override]
   if [ -n "${5:-}" ]; then attributes="$attributes,\"override\":$5"; fi
   post "$1" "/change-requests/$2/steps" "{\"data\":{\"type\":\"change-request-steps\",\"attributes\":{$attributes}}}"
 }
+# mails_of REQUEST-ID: the mails the steps of a request set off, as "position recipient" pairs. The
+# recipient is the requester (the address this run gives A's person), abb-person (the one it gives
+# ABB's person, which no mail may go to) or abb (any other address: ABB's mailbox);
+# on a stack that redirects its mails, the recipient a mail was meant for is read from its subject.
+mails_of() {
+  sparql "SELECT ?n ?to ?subject WHERE { GRAPH <$CRG> { ?r <${MU}uuid> \"$1\" . ?step <${DCT}isPartOf> ?r ; <http://schema.org/position> ?n } GRAPH <$MAILG> { ?mail a <${NMO}Email> ; <${DCT}references> ?step ; <${NMO}emailTo> ?to ; <${NMO}messageSubject> ?subject } }" |
+  A_EMAIL="$A_EMAIL" ABB_EMAIL="$ABB_EMAIL" python3 -c "
+import json, os, re, sys
+rows = json.load(sys.stdin)['results']['bindings']
+def who(row):
+    meant = re.match(r'\[([^\]]+)\] ', row['subject']['value'])
+    address = meant.group(1) if meant else row['to']['value']
+    return 'requester' if address == os.environ['A_EMAIL'] else 'abb-person' if address == os.environ['ABB_EMAIL'] else 'abb'
+print(', '.join(sorted(str(int(row['n']['value'])) + ' ' + who(row) for row in rows)))"
+}
 PENDING=()   # requests this run leaves waiting for a while; closed at the end if still pending
 CREATED=()   # uuids of records this run wrote to the organisation graph outside the kerngegevens of A; removed at the end
 remember_lids() { # the uuids the last answer minted
@@ -245,6 +269,25 @@ restore() {
     check "the registered organisations and the change events are removed from the organisation graph" "False False False" "$(ask "?s <${MU}uuid> \"$NEW_ORG\"") $(ask "?s <${MU}uuid> \"$ABB_NEW_ORG\"") $(ask "GRAPH <$ORGS> { ?o <${MU}uuid> \"$A_ORG\" . ?e <${ORG}originalOrganization> ?o ; <${DCT}description> \"Naamswijziging (test Lokale Verkenner)\" }")"
   fi
   for id in "${FIXTURES[@]}"; do sparql_update "DELETE WHERE { GRAPH <$PUBLIC> { <http://lblod.data.gift/concepts/$id> ?p ?o } }" >/dev/null; done
+  # the e-mail addresses this run gave A's and ABB's persons
+  if [ -n "${A_EMAIL:-}" ]; then
+    sparql_update "DELETE WHERE { GRAPH <$USERS> { ?p <http://xmlns.com/foaf/0.1/email> \"$A_EMAIL\" } }" >/dev/null
+    sparql_update "DELETE WHERE { GRAPH <$USERS> { ?p <http://xmlns.com/foaf/0.1/email> \"$ABB_EMAIL\" } }" >/dev/null
+    check "the e-mail addresses of A's and ABB's persons are removed again" "False False" "$(ask "?p <http://xmlns.com/foaf/0.1/email> \"$A_EMAIL\"") $(ask "?p <http://xmlns.com/foaf/0.1/email> \"$ABB_EMAIL\"")"
+  fi
+  # the mails of the requests of this run (also of the ones this function just made), whatever
+  # folder deliver-email moved them to
+  if [ -n "${RUN_START:-}" ]; then
+    MAILS_OF_RUN="GRAPH <$CRG> { ?r <${DCT}created> ?created . ?step <${DCT}isPartOf> ?r . FILTER(?created >= \"$RUN_START\"^^<http://www.w3.org/2001/XMLSchema#dateTime>) } GRAPH <$MAILG> { ?mail <${DCT}references> ?step }"
+    # deliver-email moves the mails it sends between folders; a delete that meets it is rolled
+    # back by Virtuoso (a deadlock), so it is tried again
+    for _ in 1 2 3 4 5; do
+      sparql_update "DELETE { GRAPH <$MAILG> { ?mail ?p ?o } } WHERE { $MAILS_OF_RUN GRAPH <$MAILG> { ?mail ?p ?o } }" >/dev/null
+      [ "$(ask "$MAILS_OF_RUN")" = False ] && break
+      sleep 3
+    done
+    check "the mails of this run are removed from the mail graph" False "$(ask "$MAILS_OF_RUN")"
+  fi
   # A's audit stamps as they were before the run: the applies of the run set them
   if [ -n "${A_URI:-}" ]; then
     sparql_update "DELETE WHERE { GRAPH <$ORGS> { <$A_URI> <${DCT}modified> ?modified } }" >/dev/null
@@ -274,6 +317,15 @@ check "mock-login as ABB" 201 "$(login "$JABB" "$ABB_ACC" "$ABB_ORG")"
 
 A_NAME=$(name_of "$JA" "$A_ORG")
 B_NAME=$(name_of "$JB" "$B_ORG")
+# A's person gets an e-mail address for the run, where the ACM/IDM login stores one (mock-login
+# stores none): in the users graph, so the mails to the requester also show that the service
+# reads that graph. B's person has none and gets no mail. ABB's person gets one too, which no
+# mail may go to: what ABB requests itself mails nobody.
+A_EMAIL="e2e-$STAMP@lokaal.example"
+ABB_EMAIL="e2e-abb-$STAMP@lokaal.example"
+for given in "$A_PERSON $A_EMAIL" "$ABB_PERSON $ABB_EMAIL"; do
+  sparql_update "INSERT { GRAPH <$USERS> { ?p <http://xmlns.com/foaf/0.1/email> \"${given#* }\" } } WHERE { GRAPH <$PUBLIC> { ?p <${MU}uuid> \"${given% *}\" ; <http://xmlns.com/foaf/0.1/account> ?acc } }" >/dev/null
+done
 [ -n "$A_NAME" ] && ok "A reads its organisation ($A_NAME)" || nok "A cannot read its organisation"
 # A visitor without a session reads the type and the uuid of an organisation of a mock account (the
 # mock-login page lists the accounts with them), none of its data
@@ -370,6 +422,13 @@ NEW_NAME="AGB $ORG_A_LABEL (test Lokale Verkenner $STAMP)"
 REASON="Opgericht bij besluit van de gemeenteraad van 1 oktober 2026"
 check "A requests a new AGB with its KBO number, site and oprichting" 201 "$(post "$JA" /change-requests "$(creation_body "$NEW_NAME" "$KBO1" "$AGB" "$REASON")")"
 CREATE_ID=$(py "d['data']['id']"); PENDING+=("$CREATE_ID")
+# Does this stack send e-mail notifications? Then the indiening above set off its mails.
+MAILS_ON=$(ask "GRAPH <$CRG> { ?r <${MU}uuid> \"$CREATE_ID\" . ?step <${DCT}isPartOf> ?r } GRAPH <$MAILG> { ?mail <${DCT}references> ?step }")
+if [ "$MAILS_ON" = True ]; then
+  check "the indiening of a request that waits mails the requester and ABB" "1 abb, 1 requester" "$(mails_of "$CREATE_ID")"
+else
+  echo "SKIP  this stack writes no mails: the mail checks are left out. The start-up log of the service says whether it sends any (no notifications in its configuration, no EMAIL_FROM or EMAIL_BASE_URL, a setting it cannot use); if it does, sparql-parser does not let it write the mail graph (restart the database after a change of config.lisp)"
+fi
 NEW_ORG=$(py "d['data']['relationships']['target']['data']['id']")
 remember_lids
 check "it waits: ingediend, kind creation, the target pending, named and classified from the proposal" "ingediend creation True $NEW_NAME $AGB" "$(py "f\"{a['status']} {a['kind']} {d['data']['relationships']['target'].get('meta', {}).get('pending')} {a['target-name']} {a['target-classification']}\"")"
@@ -410,6 +469,11 @@ check "the request is in validation again" "ingediend | 5 betwisting ingediend u
 check "ABB approves" 201 "$(take_step "$JABB" "$CREATE_ID" goedkeuring)"
 check "it is afgehandeld: ABB's goedkeuring and the service's afhandeling" "afgehandeld | 6 goedkeuring goedgekeurd user $ABB_PERSON $ABB_ORG abb-decides-all | 7 afhandeling afgehandeld service None None None" "$(py "a['status'] + ' | ' + ' | '.join(steps().split(' | ')[5:7])")"
 check "applied-at is the afhandeling; the target is no longer pending" "True False" "$(py "f\"{a['applied-at'] == a['steps'][6]['at']} {'meta' in d['data']['relationships']['target']}\"")"
+if [ "$MAILS_ON" = True ]; then
+  check "the mails of the flow: the requester hears of ABB's steps and of the apply (not of the goedkeuring itself), ABB of the requester's" "1 abb, 1 requester, 2 requester, 3 abb, 4 requester, 5 abb, 7 requester" "$(mails_of "$CREATE_ID")"
+  check "a mail links to the page of its request" True "$(ask "GRAPH <$MAILG> { ?mail <${NMO}plainTextMessageContent> ?text FILTER(CONTAINS(STR(?text), \"/aanvragen/$CREATE_ID\")) }")"
+  check "an edit that is applied at once mails nobody" "" "$(mails_of "$AUTO_ID")"
+fi
 check "the organisation exists now, with its name" "$NEW_NAME" "$(name_of "$JA" "$NEW_ORG")"
 check "with its KBO number" "$KBO1" "$(get "$JA" "/administrative-units/$NEW_ORG/identifiers?include=structured-identifier" | python3 -c "import json,sys; d=json.load(sys.stdin); print(','.join(i['attributes'].get('local-id','') for i in d.get('included',[]) if i['type']=='structured-identifiers'))")"
 check "classified as an AGB, with its primary site (once, not also among its sites) and its oprichting with the link to the besluit, in the organisation graph" "True False" "$(ask "GRAPH <$ORGS> { ?o <${MU}uuid> \"$NEW_ORG\" ; <${ORG}classification> <$AGB_URI> ; <${ORG}hasPrimarySite> ?s . ?e a <${ORG}ChangeEvent> ; <${ORG}originalOrganization> ?o ; <http://data.europa.eu/m8g/hasFormalFramework> ?d . ?d <http://xmlns.com/foaf/0.1/page> ?link }") $(ask "GRAPH <$ORGS> { ?o <${MU}uuid> \"$NEW_ORG\" ; <${ORG}hasSite> ?s }")"
@@ -419,7 +483,9 @@ check "filter[target-classification] still finds it, now through the organisatio
 check "the same KBO number again: 409, it names the registered organisation" "409 $NEW_ORG" "$(post "$JA" /change-requests "$(creation_body "$NEW_NAME (ter)" "$KBO1" "$AGB" "")") $(py "d['errors'][0]['meta']['organisation']['id']")"
 DOTTED="${KBO4:0:4}.${KBO4:4:3}.${KBO4:7:3}"
 check "a KBO number with dots is kept as its ten digits" "201 $KBO4" "$(post "$JA" /change-requests "$(creation_body "AGB met punten (test Lokale Verkenner $STAMP)" "$DOTTED" "$AGB" "")") $(fetch "$JA" "/change-requests/$(py "d['data']['id']")" >/dev/null; py "[o['data']['attributes']['local-id'] for o in a['operations'] if o['data']['type'] == 'structured-identifiers'][0]")"
-check "it is withdrawn again" 201 "$(take_step "$JA" "$(py "d['data']['id']")" intrekking)"
+DOTTED_ID=$(py "d['data']['id']")
+check "it is withdrawn again" 201 "$(take_step "$JA" "$DOTTED_ID" intrekking)"
+[ "$MAILS_ON" = True ] && check "a withdrawal by the requester is told to ABB, not to the requester" "1 abb, 1 requester, 2 abb" "$(mails_of "$DOTTED_ID")"
 check "a KBO number that is not ten digits: 422" 422 "$(post "$JA" /change-requests "$(creation_body "AGB (test)" "12345" "$AGB" "")")"
 check "an AGB without a KBO number: 422" 422 "$(post "$JA" /change-requests "$(creation_body "AGB zonder KBO (test)" "" "$AGB" "" | without_kbo)")"
 check "an interlokale vereniging without a KBO number: it waits" "201 ingediend" "$(post "$JA" /change-requests "$(creation_body "ILV zonder KBO (test Lokale Verkenner $STAMP)" "" "$ILV" "" | without_kbo)") $(py "a['status']")"
@@ -437,9 +503,10 @@ check "A withdraws it" 201 "$(take_step "$JA" "$P5" intrekking)"
 
 ABB_NEW="AGB van ABB (test Lokale Verkenner $STAMP)"
 check "ABB registers an organisation itself" 201 "$(post "$JABB" /change-requests "$(creation_body "$ABB_NEW" "$KBO2" "$AGB" "")")"
-ABB_NEW_ORG=$(py "d['data']['relationships']['target']['data']['id']"); remember_lids
+ABB_CREATE_ID=$(py "d['data']['id']"); ABB_NEW_ORG=$(py "d['data']['relationships']['target']['data']['id']"); remember_lids
 check "it is applied at once (rule abb-auto-approves)" "afgehandeld | 1 indiening ingediend user $ABB_PERSON $ABB_ORG abb-edits-all | 2 goedkeuring goedgekeurd service None None abb-auto-approves | 3 afhandeling afgehandeld service None None None" "$(py "a['status'] + ' | ' + steps()")"
 check "the organisation exists" "$ABB_NEW" "$(name_of "$JABB" "$ABB_NEW_ORG")"
+[ "$MAILS_ON" = True ] && check "what ABB registers itself is applied at once and mails nobody" "" "$(mails_of "$ABB_CREATE_ID")"
 
 check "A requests another organisation" 201 "$(post "$JA" /change-requests "$(creation_body "Derde AGB (test Lokale Verkenner $STAMP)" "$KBO3" "$AGB" "")")"
 P3=$(py "d['data']['id']"); PENDING+=("$P3")
@@ -473,6 +540,7 @@ check "ABB registers a naamswijziging of A from a form that still shows an older
 ABB_EVENT_ID=$(py "d['data']['id']"); PENDING+=("$ABB_EVENT_ID"); remember_lids
 check "the name is unchanged meanwhile" "$EVENT_NAME" "$(name_of "$JA" "$A_ORG")"
 check "ABB approves it with the token of the conflict it saw" "201 afgehandeld $ABB_EVENT_NAME" "$(take_step "$JABB" "$ABB_EVENT_ID" goedkeuring "" "\"$(fetch "$JABB" "/change-requests/$ABB_EVENT_ID" >/dev/null; py "a['conflicts-token']")\"") $(py "a['status']") $(name_of "$JA" "$A_ORG")"
+[ "$MAILS_ON" = True ] && check "what ABB requests itself mails nobody, also when ABB had to review its conflicts first" "" "$(mails_of "$ABB_EVENT_ID")"
 check "the change event hangs off A in the organisation graph, with its type and the link to the besluit" True "$(ask "GRAPH <$ORGS> { ?o <${MU}uuid> \"$A_ORG\" . ?e a <${ORG}ChangeEvent> ; <${ORG}originalOrganization> ?o ; <${CH}typeWijziging> <http://lblod.data.gift/concepts/$NAAMSWIJZIGING> ; <http://data.europa.eu/m8g/hasFormalFramework> ?d . ?d <http://xmlns.com/foaf/0.1/page> ?link }")"
 
 # --- a new vestiging with address and contact point, linked to A (site aggregate) ------------------
