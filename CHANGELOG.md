@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- E-mail notifications: when a step is stored, the service writes the mails the configuration lists for it (`notifications`: which step, with which outcome, taken by whom, mails the requester, ABB or a technical address, with the subject and the text) into the outbox of the stack's mailbox, where deliver-email-service picks them up. The requester is the person who submitted the request; the address is the `foaf:email` the login stores, looked up when the mail is written, so one address per person. What is applied at once mails nobody, and neither does anything else that happens to a request ABB submitted itself; a failed apply mails the technical address. A mail never fails a step. Nothing is sent unless the configuration lists mails and `EMAIL_FROM` and `EMAIL_BASE_URL` are set; `EMAIL_TO_ABB`, `EMAIL_TO_TECHNICAL`, `EMAIL_BASE_URL_ABB` and `EMAIL_REDIRECT_TO` (test environments) are the other settings. sparql-parser must grant the scope a write on `nmo:Email` in the mail graph and a read on the graph the login keeps its persons in.
+
+## 0.3.0
+
 - A record may link an organisation that is not the target, and only link it: an organisation is never part of another organisation's aggregate, so only its existence is checked (a membership's `member`, a merger's result), while an organisation document is still only ever the target. The `related-organizations` aggregate relies on this to link its memberships.
 - An edit reaches the records that store their link to the organisation: the reachability query follows a membership's `org:member`/`org:organization`, a change event's `org:originalOrganization`/`org:resultingOrganization` and a result's `ext:resultingOrganization` from the organisation to the record, and an aggregate's new `reverse` field adds the inverse of a link between its own records (`decision-activities.gives-cause-to`, from a decision to its activity). An edit of an existing membership, period, change event or decision activity therefore finds its records instead of answering 422.
 

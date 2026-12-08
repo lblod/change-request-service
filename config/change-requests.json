@@ -119,5 +119,186 @@
     "http://data.vlaanderen.be/id/concept/BestuurseenheidClassificatieCode/34b5af85-dc9f-468f-9e03-ef89b174c267": ["http://data.vlaanderen.be/id/concept/GeregistreerdeOrganisatieClassificatieCode/82250452-83a0-48f4-89cc-b430320493ce"]
   },
   "pendingVisibleTo": "everyone",
-  "abbUri": "http://data.lblod.info/id/bestuurseenheden/141d9d6b-54af-4d17-b313-8d1c30bc3f5b"
+  "abbUri": "http://data.lblod.info/id/bestuurseenheden/141d9d6b-54af-4d17-b313-8d1c30bc3f5b",
+  "notifications": {
+    "requestPath": "/aanvragen/{{id}}",
+    "kinds": [
+      "creation",
+      "change-event"
+    ],
+    "mails": [
+      {
+        "step": "indiening",
+        "to": "requester",
+        "subject": "Lokale Verkenner: uw aanvraag voor {{organisation}} is ingediend",
+        "text": [
+          "Beste,",
+          "",
+          "Uw aanvraag voor {{organisation}} is ingediend. Het Agentschap Binnenlands Bestuur (ABB) valideert de aanvraag.",
+          "",
+          "Volgende stap: u hoeft niets te doen. U krijgt een e-mail wanneer de aanvraag is afgehandeld of afgekeurd, of wanneer ABB aanvullende informatie vraagt.",
+          "",
+          "Bekijk de aanvraag: {{link}}",
+          "",
+          "Met vriendelijke groeten,",
+          "Agentschap Binnenlands Bestuur",
+          "",
+          "Opgelet, reageren op deze mail kan niet."
+        ]
+      },
+      {
+        "step": "indiening",
+        "to": "abb",
+        "subject": "Lokale Verkenner: nieuwe aanvraag voor {{organisation}}",
+        "text": [
+          "Er is een nieuwe aanvraag ingediend voor {{organisation}}.",
+          "",
+          "Volgende stap: valideer de aanvraag.",
+          "",
+          "{{link}}",
+          "",
+          "Opgelet, reageren op deze mail kan niet."
+        ]
+      },
+      {
+        "step": "informatievraag",
+        "to": "requester",
+        "subject": "Lokale Verkenner: ABB vraagt aanvullende informatie over uw aanvraag voor {{organisation}}",
+        "text": [
+          "Beste,",
+          "",
+          "ABB vraagt aanvullende informatie over uw aanvraag voor {{organisation}}.",
+          "",
+          "Volgende stap: lees de vraag en bezorg de informatie op de pagina van de aanvraag.",
+          "",
+          "{{link}}",
+          "",
+          "Met vriendelijke groeten,",
+          "Agentschap Binnenlands Bestuur",
+          "",
+          "Opgelet, reageren op deze mail kan niet."
+        ]
+      },
+      {
+        "step": "informatieantwoord",
+        "to": "abb",
+        "subject": "Lokale Verkenner: aanvullende informatie bezorgd voor {{organisation}}",
+        "text": [
+          "De aanvrager heeft de gevraagde informatie bezorgd bij de aanvraag voor {{organisation}}.",
+          "",
+          "Volgende stap: valideer de aanvraag.",
+          "",
+          "{{link}}",
+          "",
+          "Opgelet, reageren op deze mail kan niet."
+        ]
+      },
+      {
+        "status": "afgehandeld",
+        "to": "requester",
+        "subject": "Lokale Verkenner: uw aanvraag voor {{organisation}} is afgehandeld",
+        "text": [
+          "Beste,",
+          "",
+          "Uw aanvraag voor {{organisation}} is afgehandeld. ABB heeft de aanvraag goedgekeurd en de gegevens zijn aangepast in het register.",
+          "",
+          "Volgende stap: u hoeft niets meer te doen.",
+          "",
+          "Bekijk de aanvraag: {{link}}",
+          "",
+          "Met vriendelijke groeten,",
+          "Agentschap Binnenlands Bestuur",
+          "",
+          "Opgelet, reageren op deze mail kan niet."
+        ]
+      },
+      {
+        "step": "afkeuring",
+        "to": "requester",
+        "subject": "Lokale Verkenner: uw aanvraag voor {{organisation}} is afgekeurd",
+        "text": [
+          "Beste,",
+          "",
+          "ABB heeft uw aanvraag voor {{organisation}} afgekeurd.",
+          "",
+          "Volgende stap: lees de reden op de pagina van de aanvraag. U kunt de beslissing daar ook betwisten.",
+          "",
+          "{{link}}",
+          "",
+          "Met vriendelijke groeten,",
+          "Agentschap Binnenlands Bestuur",
+          "",
+          "Opgelet, reageren op deze mail kan niet."
+        ]
+      },
+      {
+        "step": "betwisting",
+        "to": "abb",
+        "subject": "Lokale Verkenner: afkeuring betwist voor {{organisation}}",
+        "text": [
+          "De aanvrager betwist de afkeuring van de aanvraag voor {{organisation}}.",
+          "",
+          "Volgende stap: valideer de aanvraag opnieuw.",
+          "",
+          "{{link}}",
+          "",
+          "Opgelet, reageren op deze mail kan niet."
+        ]
+      },
+      {
+        "step": "intrekking",
+        "by": "requester",
+        "to": "abb",
+        "subject": "Lokale Verkenner: aanvraag voor {{organisation}} ingetrokken",
+        "text": [
+          "De aanvrager heeft de aanvraag voor {{organisation}} ingetrokken.",
+          "",
+          "Volgende stap: u hoeft niets te doen.",
+          "",
+          "{{link}}",
+          "",
+          "Opgelet, reageren op deze mail kan niet."
+        ]
+      },
+      {
+        "step": "intrekking",
+        "by": "abb",
+        "to": "requester",
+        "subject": "Lokale Verkenner: uw aanvraag voor {{organisation}} is ingetrokken",
+        "text": [
+          "Beste,",
+          "",
+          "ABB heeft uw aanvraag voor {{organisation}} ingetrokken.",
+          "",
+          "Volgende stap: u hoeft niets te doen. Dien een nieuwe aanvraag in als dat nog nodig is.",
+          "",
+          "Bekijk de aanvraag: {{link}}",
+          "",
+          "Met vriendelijke groeten,",
+          "Agentschap Binnenlands Bestuur",
+          "",
+          "Opgelet, reageren op deze mail kan niet."
+        ]
+      },
+      {
+        "status": "mislukt",
+        "kinds": [
+          "edit",
+          "creation",
+          "change-event"
+        ],
+        "to": "technical",
+        "subject": "Lokale Verkenner: het doorvoeren van aanvraag {{id}} is mislukt",
+        "text": [
+          "Het doorvoeren van de aanvraag voor {{organisation}} is mislukt.",
+          "",
+          "Volgende stap: zoek de oorzaak in de logs van de service change-requests (zoek op het id van de aanvraag: {{id}}). De pagina van de aanvraag toont de fout alleen aan ABB en aan de organisatie die de aanvraag indiende.",
+          "",
+          "Is de oorzaak verholpen, dan kan ABB of die organisatie de aanvraag opnieuw laten doorvoeren met POST /change-requests/{{id}}/apply. De pagina heeft daar geen knop voor.",
+          "",
+          "{{link}}"
+        ]
+      }
+    ]
+  }
 }

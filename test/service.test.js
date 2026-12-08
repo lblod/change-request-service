@@ -1915,3 +1915,140 @@ test('when even the failure cannot be recorded, the answer says the outcome is u
     detail: /may be partly applied; reload before changing the same data again/,
   });
 });
+
+// The steps the service reports to the notifier (lib/notifications.js picks the mails for them).
+// told: which step of which request, with its outcome and who took it. seen: what the notifier
+// needs of the request (its kind, the person and the organisation that submitted it, the name of
+// its organisation), and whether the triplestore held the step when it was reported.
+const reporting = (db, notify) => {
+  const told = [];
+  const seen = [];
+  const made = createService({
+    model,
+    config,
+    db,
+    mintUuid: uuidSequence(),
+    clock: clock(),
+    verifyWrites: false,
+    notify:
+      notify ??
+      (async ({ request, step }) => {
+        told.push([request.uuid, step.type, step.status, step.agent === SERVICE_AGENT ? 'service' : step.organisation]);
+        seen.push({
+          kind: request.kind,
+          creator: request.creatorUri,
+          actor: request.actorUri,
+          name: request.targetName,
+          stored: db.updates.some((q) => q.includes(`<${step.uri}>`)),
+          status: statusesSet(db).at(-1) ?? null,
+        });
+      }),
+  });
+  return { made, told, seen };
+};
+
+test('a request that waits is reported at its indiening; what the service approves at once is not reported', async () => {
+  const waiting = reporting(fakeDb());
+  const { document } = await waiting.made.create(sessions.orgA, body(IDS.org, 'change-event', changeEventOperations()));
+  assert.deepEqual(waiting.told, [[document.id, 'indiening', 'ingediend', URIS.org]]);
+  assert.deepEqual(waiting.seen, [{ kind: 'change-event', creator: URIS.person, actor: URIS.org, name: null, stored: true, status: null }], 'the request as the notifier needs it, once the submission is written');
+  const creation = reporting(fakeDb());
+  await creation.made.create(sessions.orgA, creationBody(creationOperations()));
+  assert.deepEqual(creation.seen.map(({ kind, creator, actor, name }) => [kind, creator, actor, name]), [['creation', URIS.person, URIS.org, 'ILV Denderland']], 'a creation carries the name it proposes');
+  const edit = reporting(fakeDb());
+  await edit.made.create(sessions.orgA, body());
+  assert.deepEqual(edit.told, [], 'an edit is applied at once: nobody waits, nobody is told');
+  const byAbb = reporting(fakeDb());
+  await byAbb.made.create(sessions.abb, body(IDS.org, 'change-event', changeEventOperations()));
+  assert.deepEqual(byAbb.told, [], 'what ABB requests is applied at once');
+});
+
+test('every step of the validation flow is reported once it is stored, an approval as the afhandeling that applied it', async () => {
+  const { made, told, seen } = reporting(pendingDb({ onUpdate: recordSteps, requests: [requestRow(5, 'ingediend', { targetName: 'Stad Aalst' })] }));
+  await made.addStep(sessions.abb, RID(5), step('informatievraag', { reason: 'Welk besluit?' }));
+  await made.addStep(sessions.orgA, RID(5), step('informatieantwoord', { reason: 'Het besluit van 1 oktober' }));
+  await made.addStep(sessions.abb, RID(5), step('afkeuring', { reason: 'Niet gepubliceerd' }));
+  await made.addStep(sessions.orgA, RID(5), step('betwisting', { reason: 'Toch wel' }));
+  await made.addStep(sessions.abb, RID(5), step('goedkeuring'));
+  assert.deepEqual(told, [
+    [RID(5), 'informatievraag', 'informatie-gevraagd', URIS.abb],
+    [RID(5), 'informatieantwoord', 'ingediend', URIS.org],
+    [RID(5), 'afkeuring', 'afgekeurd', URIS.abb],
+    [RID(5), 'betwisting', 'ingediend', URIS.org],
+    [RID(5), 'afhandeling', 'afgehandeld', 'service'],
+  ]);
+  assert.deepEqual(
+    seen.map(({ stored, status }) => [stored, status]),
+    [[true, 'informatie-gevraagd'], [true, 'ingediend'], [true, 'afgekeurd'], [true, 'ingediend'], [true, 'afgehandeld']],
+    'each step is reported once it and the status it leads to are written',
+  );
+  assert.deepEqual(
+    [...new Set(seen.map(({ kind, creator, actor, name }) => JSON.stringify({ kind, creator, actor, name })))].map((json) => JSON.parse(json)),
+    [{ kind: 'change-event', creator: URIS.person, actor: URIS.org, name: 'Stad Aalst' }],
+    'whoever takes the step, the request names the person and the organisation that submitted it',
+  );
+  const withdrawn = reporting(pendingDb());
+  await withdrawn.made.addStep(sessions.orgA, RID(5), step('intrekking'));
+  assert.deepEqual(withdrawn.told, [[RID(5), 'intrekking', 'ingetrokken', URIS.org]]);
+  const byAbb = reporting(pendingDb());
+  await byAbb.made.addStep(sessions.abb, RID(5), step('intrekking'));
+  assert.deepEqual(byAbb.told, [[RID(5), 'intrekking', 'ingetrokken', URIS.abb]]);
+  const refused = reporting(pendingDb());
+  await assert.rejects(() => refused.made.addStep(sessions.orgB, RID(5), step('goedkeuring')), { status: 403 });
+  assert.deepEqual(refused.told, [], 'a refused step is not reported');
+});
+
+test('a failed apply is reported as mislukt, also that of an edit; a re-apply that goes through as afgehandeld', async () => {
+  const failing = reporting(fakeDb({ failApply: 2 }));
+  await assert.rejects(() => failing.made.create(sessions.orgA, body()), { status: 409 });
+  assert.deepEqual(failing.told.map(([, ...rest]) => rest), [['afhandeling', 'mislukt', 'service']]);
+  assert.deepEqual(failing.seen.map(({ kind, stored, status }) => [kind, stored, status]), [['edit', true, 'mislukt']], 'reported once the failure is recorded');
+  const approved = reporting(pendingDb({ failApply: 2 }));
+  await assert.rejects(() => approved.made.addStep(sessions.abb, RID(5), step('goedkeuring')), { status: 409 });
+  assert.deepEqual(approved.told, [[RID(5), 'afhandeling', 'mislukt', 'service']], 'the afhandeling is not reported as applied');
+  assert.deepEqual(approved.seen.map(({ stored, status }) => [stored, status]), [[true, 'mislukt']]);
+  const again = reporting(failedDb());
+  await again.made.apply(sessions.orgA, RID(2));
+  assert.deepEqual(again.told, [[RID(2), 'hertoepassing', 'afgehandeld', URIS.org]]);
+});
+
+test('a request the service withdraws for a newer one is reported as its intrekking, after the apply that replaced it', async () => {
+  const db = fakeDb({
+    requests: [requestRow(5, 'ingediend', YESTERDAY), requestRow(6, 'ingediend', { created: '2026-11-02T10:00:00Z' })],
+    steps: [stepRow(5, 1, 'indiening', 'ingediend'), stepRow(6, 1, 'indiening', 'ingediend')],
+    storedVersions: [...storedRename(5, 'Aalst (A)'), ...storedRename(6, 'Aalst (A2)')],
+    onUpdate: recordSteps,
+  });
+  const { made, told } = reporting(db);
+  await made.addStep(sessions.abb, RID(6), step('goedkeuring'));
+  assert.deepEqual(told, [[RID(6), 'afhandeling', 'afgehandeld', 'service'], [RID(5), 'intrekking', 'ingetrokken', 'service']]);
+});
+
+test('a failed apply that could not be recorded is still reported: the technical address is who has to know', async () => {
+  const db = fakeDb({ failApply: 2 });
+  const update = db.update.bind(db);
+  db.update = async (q) => {
+    if (q.includes('a oslc:Error')) throw new Error('Virtuoso is gone');
+    return update(q);
+  };
+  const { made, told, seen } = reporting(db);
+  await assert.rejects(() => made.create(sessions.orgA, body()), { status: 500 });
+  assert.deepEqual(told.map(([, ...rest]) => rest), [['afhandeling', 'mislukt', 'service']]);
+  assert.deepEqual(seen.map(({ stored }) => stored), [false], 'the step it names is not in the triplestore');
+});
+
+test('what ABB requested itself is reported like any request: the notifier is what keeps it from mailing anyone but the technical address', async () => {
+  const failing = reporting(fakeDb({ failApply: 2 }));
+  await assert.rejects(() => failing.made.create(sessions.abb, body(IDS.org, 'change-event', changeEventOperations())), { status: 409 });
+  assert.deepEqual(failing.told.map(([, ...rest]) => rest), [['afhandeling', 'mislukt', 'service']]);
+  assert.deepEqual(failing.seen.map(({ kind, creator, actor }) => [kind, creator, actor]), [['change-event', URIS.personAbb, URIS.abb]], 'the request names ABB as the organisation that submitted it');
+});
+
+test('a notifier that fails does not fail the step: the request is stored and answered as without it', async () => {
+  const { made } = reporting(fakeDb(), async () => {
+    throw new Error('the mail graph is gone');
+  });
+  const { status, document } = await made.create(sessions.orgA, body(IDS.org, 'change-event', changeEventOperations()));
+  assert.equal(status, 201);
+  assert.equal(document.attributes.status, 'ingediend');
+});

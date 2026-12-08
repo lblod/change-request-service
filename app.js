@@ -1,10 +1,11 @@
 import { app, query, update } from 'mu';
 import bodyParser from 'body-parser';
-import { MODEL_DIR, CONFIG_FILE, APPLICATION_GRAPH, CHANGE_REQUESTS_GRAPH } from './constants.js';
+import { MODEL_DIR, CONFIG_FILE, APPLICATION_GRAPH, CHANGE_REQUESTS_GRAPH, EMAIL_SETTINGS } from './constants.js';
 import { loadModel } from './lib/model.js';
 import { loadConfig } from './lib/config.js';
 import { createService, parseListQuery, pageLinks } from './lib/change-requests.js';
 import { requireSession } from './lib/session.js';
+import { createNotifier } from './lib/notifications.js';
 import { HttpError } from './lib/errors.js';
 
 // The template's query/update forward the user's session and send DEFAULT_MU_AUTH_SCOPE;
@@ -13,7 +14,9 @@ const db = { query, update };
 
 const model = loadModel(MODEL_DIR);
 const config = loadConfig(CONFIG_FILE, model);
-const service = createService({ model, config, db });
+// The mails of the steps (config.notifications), written through the same scope.
+const notifier = createNotifier({ config, db, settings: EMAIL_SETTINGS });
+const service = createService({ model, config, db, notify: notifier.notify });
 
 // The template parses application/vnd.api+json bodies up to MAX_BODY_SIZE before any route
 // runs (its server.js), so that variable is the one limit; the Dockerfile sets it to 5mb. The
@@ -25,6 +28,14 @@ console.log(
     `aggregates ${Object.keys(config.aggregates).join(', ')}; ` +
     `graphs ${APPLICATION_GRAPH} and ${CHANGE_REQUESTS_GRAPH}; ` +
     `scope ${process.env.DEFAULT_MU_AUTH_SCOPE || '(none: set DEFAULT_MU_AUTH_SCOPE)'}; body limit ${bodyLimit}`,
+);
+console.log(
+  notifier.enabled
+    ? `change-request-service: ${config.notifications.mails.length} mails configured, from ${EMAIL_SETTINGS.from}; ` +
+        `ABB ${EMAIL_SETTINGS.abb || '(no address: no mails)'}; technical ${EMAIL_SETTINGS.technical || '(no address: no mails)'}; ` +
+        `links to ${EMAIL_SETTINGS.baseUrl}${EMAIL_SETTINGS.abbBaseUrl ? ` and ${EMAIL_SETTINGS.abbBaseUrl}` : ''}` +
+        (EMAIL_SETTINGS.redirect ? `; every mail is redirected to ${EMAIL_SETTINGS.redirect}` : '')
+    : `change-request-service: no mails are sent: ${notifier.reason}`,
 );
 
 // An id (a uuid) never holds control characters; one that does would only reach the triplestore

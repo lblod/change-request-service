@@ -65,9 +65,14 @@ npm run check      # node --check app.js
   veranderingsgebeurtenis approved over a conflict and the overridden conflict read back from the
   replaced state; ABB's own stale change event that waits for its goedkeuring; a new vestiging, a
   second one from a page that did not show the first (the lists merge), a delete from a stale page;
-  the graphs the records land in, the history keeping its links to deleted records. It puts the
+  the graphs the records land in, the history keeping its links to deleted records. On a stack
+  that sends e-mail notifications it gives A's person and ABB's person an address for the run,
+  in the graph the ACM/IDM login keeps its persons in, and checks which step mails whom (never
+  the person at ABB), as the service writes the mails into the outbox (not their delivery); on a
+  stack that does not, it says so and leaves those checks out. It puts the
   data back at the end, also when interrupted (a trap), including A's audit stamps, so it can run
-  again. It refuses a `SPARQL_ENDPOINT` that is not on this machine (it writes there directly;
+  again. It removes the mails of the run too, but deliver-email may have sent them by then: on a
+  stack that can send mail, run it only with `EMAIL_REDIRECT_TO` set. It refuses a `SPARQL_ENDPOINT` that is not on this machine (it writes there directly;
   `E2E_ALLOW_REMOTE=1` overrides). Run it while nobody else writes to the stack. Needs `curl` and
   `python3`; `BASE_URL` (default `http://localhost:88`), `SPARQL_ENDPOINT` (default
   `http://localhost:8899/sparql`), `ORG_A_LABEL`, `ORG_B_LABEL` can be set.
@@ -108,6 +113,7 @@ A value that does not fit its type is a 422. Every term is rendered with the tem
 | `lib/queries.js` | every SPARQL query and update |
 | `lib/organisations.js` | reading records: the target, the aggregate, current values, links |
 | `lib/session.js` | the session: account, organisation, person |
+| `lib/notifications.js` | the mails of a stored step: which ones, to whom, written into the outbox |
 | `lib/model.js`, `lib/config.js` | the resources model and the aggregates configuration |
 | `lib/literals.js`, `lib/values.js` | datatypes, and comparing values |
 | `lib/lock.js` | the lock per organisation (and per KBO number) |

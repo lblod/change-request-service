@@ -36,6 +36,15 @@ accounts of mock-login, which everyone reads (`config/authorization/config.lisp`
 (define-graph sessions ("http://mu.semte.ch/graphs/sessions")
   ("session:Session" -> _))
 
+;; the persons and accounts of the ACM/IDM login, in one graph (its USER_GRAPH_TEMPLATE and
+;; ACCOUNT_GRAPH_TEMPLATE); through sparql-parser only the scope of the service reads it
+(define-graph users ("http://mu.semte.ch/graphs/users")
+  ("foaf:Person" -> _) ("foaf:OnlineAccount" -> _) ("adms:Identifier" -> _))
+
+;; the mails the service writes into the outbox; deliver-email-service sends them
+(define-graph emails ("http://mu.semte.ch/graphs/system/email" :delta nil)
+  ("nmo:Email" -> _))
+
 (supply-allowed-group "public")
 
 ;; a session with an organisation and a role, as mock-login (later the login with ACM/IDM) writes it
@@ -49,11 +58,26 @@ accounts of mock-login, which everyone reads (`config/authorization/config.lisp`
 (grant (read) :to-graph organisations :for-allowed-group "logged-in")
 
 (with-scope "http://services.lblod.info/change-request-service"
-  (grant (read) :to-graph (public organisations sessions) :for-allowed-group "public")
-  (grant (read write) :to-graph (organisation-data change-requests) :for-allowed-group "public"))
+  (grant (read) :to-graph (public organisations sessions users) :for-allowed-group "public")
+  (grant (read write) :to-graph (organisation-data change-requests) :for-allowed-group "public")
+  (grant (write) :to-graph emails :for-allowed-group "public"))
 ```
 
+The service reads the person of a session (`foaf:account`) and the e-mail address of the person
+who submitted a request (`foaf:email`) in the graphs of the first grant. mock-login keeps its
+accounts in the public graph; the ACM/IDM login writes one graph per organisation unless its graph
+templates name one graph, and a graph the scope does not read leaves the service without the
+person: every route then answers 401. One graph, because ABB's step on a request needs the address
+of a person of another organisation, and sparql-parser grants a graph per organisation only to the
+session of that organisation.
+
 The service's `APPLICATION_GRAPH` is that organisation graph: its updates name it.
+
+Every graph the scope reads is a `FROM` on every query the service sends, and Virtuoso's cost
+estimate grows with each of them. With `MaxQueryCostEstimationTime` on (400 s in the default
+`virtuoso.ini`), the fifth graph made Virtuoso refuse a query that runs in 0.03 s: the list of
+one request, once the store held some fifty requests. app-lokale-verkenner switches that limit
+off, as OP and Loket do; a stack that keeps it will see such 500s as its data grows.
 
 ## What it rests on
 
@@ -68,7 +92,8 @@ The service's `APPLICATION_GRAPH` is that organisation graph: its updates name i
   scope of the call (`acl/acl.lisp`, `accessible-graphs`); a grant without `with-scope` belongs to
   the no-scope call only. The service resolves the session with the same scoped query, so the
   scope must also read the graph where mock-login writes `session:account` and `ext:sessionGroup`
-  (`sessions`) and the graph of the persons (`foaf:account`; the public graph in app-lokale-verkenner).
+  (`sessions`) and the graph of the persons (`foaf:account`; in app-lokale-verkenner the public graph for
+  mock-login and `graphs/users` for the ACM/IDM login).
 - **Placement follows the type specs, not the GRAPH clause.** The service names the graphs in its
   updates (correct on a bare triplestore too), but sparql-parser writes every quad to *every*
   writable graph whose `define-graph` matches the type of its subject, and refuses the update when
