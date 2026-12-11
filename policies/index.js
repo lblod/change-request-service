@@ -1,5 +1,6 @@
 import {
   abbEditsAll,
+  abbDeletesRelationships,
   ownOrganisation,
   mayCreateClassification,
   editsApplyAtOnce,
@@ -14,6 +15,8 @@ import {
 
 // Who may submit an edit or a change-event request on an organisation that exists.
 export const canEdit = [abbEditsAll, ownOrganisation];
+// Who may delete a membership or its period in a related-organizations edit.
+export const canDeleteRelationships = [abbDeletesRelationships];
 // Who may request a new organisation of the classification the request proposes.
 export const canCreate = [abbEditsAll, mayCreateClassification];
 // Whether a submitted request is applied at once (a goedkeuring by the service) or waits for ABB:

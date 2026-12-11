@@ -24,6 +24,9 @@ export const ownOrganisation = async (ctx) => (ctx.target && !ctx.target.pending
 /** ABB (config.abbUri) edits everything and requests any organisation. */
 export const abbEditsAll = async (ctx) => (ctx.actor.uri === ctx.config.abbUri ? 'allow' : undefined);
 
+/** ABB may delete saved relationships. */
+export const abbDeletesRelationships = async (ctx) => (ctx.actor.uri === ctx.config.abbUri ? 'allow' : undefined);
+
 /**
  * An organisation requests a new organisation of a classification it manages ("Wie beheert"):
  * config.creatableClassifications maps the classification of the acting organisation to the

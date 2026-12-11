@@ -458,9 +458,9 @@ test('an unknown target is a 404, an unknown aggregate or a bad document a 422',
 });
 
 test('permissions answer with the deciding rule, the same evaluation as the POST; without a target, what the session may request', async () => {
-  assert.deepEqual(await service(fakeDb()).permissions(sessions.orgA, IDS.org), { 'can-edit': true, 'can-submit-change-event': true, 'can-decide': false, rules: ['own-organisation'] });
-  assert.deepEqual(await service(fakeDb()).permissions(sessions.orgA, IDS.orgB), { 'can-edit': false, 'can-submit-change-event': false, 'can-decide': false, rules: [] });
-  assert.deepEqual(await service(fakeDb()).permissions(sessions.abb, IDS.orgB), { 'can-edit': true, 'can-submit-change-event': true, 'can-decide': true, rules: ['abb-edits-all'] });
+  assert.deepEqual(await service(fakeDb()).permissions(sessions.orgA, IDS.org), { 'can-edit': true, 'can-submit-change-event': true, 'can-delete-relationships': false, 'can-decide': false, rules: ['own-organisation'] });
+  assert.deepEqual(await service(fakeDb()).permissions(sessions.orgA, IDS.orgB), { 'can-edit': false, 'can-submit-change-event': false, 'can-delete-relationships': false, 'can-decide': false, rules: [] });
+  assert.deepEqual(await service(fakeDb()).permissions(sessions.abb, IDS.orgB), { 'can-edit': true, 'can-submit-change-event': true, 'can-delete-relationships': true, 'can-decide': true, rules: ['abb-edits-all'] });
   await assert.rejects(() => service(fakeDb()).permissions(sessions.orgA, 'ffffffff-ffff-4fff-8fff-ffffffffffff'), { status: 404 });
   const gemeente = await service(fakeDb()).permissions(sessions.orgA, undefined);
   assert.deepEqual(gemeente, { 'can-create': config.creatableClassifications[URIS.gemeenteCode], 'can-decide': false });
