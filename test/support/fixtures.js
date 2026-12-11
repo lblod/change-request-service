@@ -63,6 +63,8 @@ export const IDS = {
   site: '77c2a4b6-1d3e-4f5a-8b9c-0d1e2f3a4b5c',
   address: '4b6e8d0f-2a4c-4e6f-8a0b-2c4d6e8f0a1b',
   oldContact: 'c0ffee12-3456-4789-8abc-def012345678',
+  membership: '22222222-2222-4222-8222-222222222222',
+  period: '33333333-3333-4333-8333-333333333333',
   kboIdentifier: '1d3f5a7c-9e0b-4d2f-8a4c-6e8a0c2e4a6c',
   structuredKbo: '2e4a6c8e-0b1d-4f3a-9c5e-7a9c1e3a5c7e',
   // organisation B's primary site and its address: not part of A's aggregate
@@ -85,6 +87,8 @@ export const URIS = {
   site: `http://data.lblod.info/id/vestigingen/${IDS.site}`,
   address: `http://data.lblod.info/id/adressen/${IDS.address}`,
   oldContact: `http://data.lblod.info/id/contact-punten/${IDS.oldContact}`,
+  membership: `http://data.lblod.info/id/lidmaatschappen/${IDS.membership}`,
+  period: `http://data.lblod.info/id/periodes/${IDS.period}`,
   kboIdentifier: `http://data.lblod.info/id/identificatoren/${IDS.kboIdentifier}`,
   structuredKbo: `http://data.lblod.info/id/gestructureerdeIdentificatoren/${IDS.structuredKbo}`,
   siteB: `http://data.lblod.info/id/vestigingen/${IDS.siteB}`,
@@ -115,6 +119,8 @@ export const resources = new Map([
   [IDS.site, { uri: URIS.site, classes: [`${NS.org}Site`] }],
   [IDS.address, { uri: URIS.address, classes: [`${NS.locn}Address`] }],
   [IDS.oldContact, { uri: URIS.oldContact, classes: [`${NS.schema}ContactPoint`] }],
+  [IDS.membership, { uri: URIS.membership, classes: [model.get('memberships').class] }],
+  [IDS.period, { uri: URIS.period, classes: [model.get('periods-of-time').class] }],
   [IDS.kboIdentifier, { uri: URIS.kboIdentifier, classes: [`${NS.adms}Identifier`] }],
   [IDS.structuredKbo, { uri: URIS.structuredKbo, classes: [`${NS.generiek}GestructureerdeIdentificator`] }],
   [IDS.siteB, { uri: URIS.siteB, classes: [`${NS.org}Site`] }],
@@ -137,7 +143,7 @@ export const organisations = {
 
 /** The records of each organisation's aggregate, as reachableFromTarget answers (the target included). */
 export const reachableByOrganisation = {
-  [URIS.org]: new Set([URIS.org, URIS.site, URIS.address, URIS.oldContact, URIS.kboIdentifier, URIS.structuredKbo]),
+  [URIS.org]: new Set([URIS.org, URIS.site, URIS.address, URIS.oldContact, URIS.kboIdentifier, URIS.structuredKbo, URIS.membership, URIS.period]),
   [URIS.orgB]: new Set([URIS.orgB, URIS.siteB, URIS.addressB]),
   [URIS.abb]: new Set([URIS.abb]),
 };
@@ -149,7 +155,7 @@ export const uri = (value) => ({ type: 'uri', value });
 export const literal = (value, language) => (language ? { type: 'literal', value, 'xml:lang': language } : { type: 'literal', value });
 export const typed = (value, datatype) => ({ type: 'typed-literal', value, datatype: datatype.startsWith('http') ? datatype : `${NS.xsd}${datatype}` });
 
-const masters = [URIS.org, URIS.orgB, URIS.abb, URIS.site, URIS.address, URIS.oldContact, URIS.kboIdentifier, URIS.structuredKbo, URIS.siteB, URIS.addressB];
+const masters = [URIS.org, URIS.orgB, URIS.abb, URIS.site, URIS.address, URIS.oldContact, URIS.kboIdentifier, URIS.structuredKbo, URIS.siteB, URIS.addressB, URIS.membership, URIS.period];
 
 /**
  * What the masters hold before the fixture request, as currentTerms answers it ("<s> <p>" ->

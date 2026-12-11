@@ -444,6 +444,22 @@ test('ABB edits another organisation', async () => {
   assert.ok(db.updates[1].includes(`<${URIS.orgB}> dct:modified`));
 });
 
+test('only ABB can delete a relationship or its period, including in an edit with other changes', async () => {
+  const db = fakeDb();
+  const update = { op: 'update', data: { type: 'periods-of-time', id: IDS.period, attributes: { 'end-date': '2026-11-03' } } };
+  const deleteMembership = { op: 'delete', data: { type: 'memberships', id: IDS.membership } };
+  const deletePeriod = { op: 'delete', data: { type: 'periods-of-time', id: IDS.period } };
+  const edit = (operations) => body(IDS.org, 'related-organizations', operations);
+
+  for (const operations of [[deleteMembership, update], [deletePeriod]]) {
+    await assert.rejects(() => service(db).create(sessions.orgA, edit(operations)), { status: 403, title: 'Not allowed to delete relationships' });
+  }
+  assert.equal(db.updates.length, 0);
+
+  assert.equal((await service(db).create(sessions.orgA, edit([update]))).document.attributes.status, 'afgehandeld');
+  assert.equal((await service(db).create(sessions.abb, edit([deleteMembership, deletePeriod]))).document.attributes.status, 'afgehandeld');
+});
+
 test('an unknown target is a 404, an unknown aggregate or a bad document a 422', async () => {
   await assert.rejects(() => service(fakeDb()).create(sessions.orgA, body('ffffffff-ffff-4fff-8fff-ffffffffffff')), { status: 404 });
   await assert.rejects(() => service(fakeDb()).create(sessions.orgA, body(IDS.org, 'everything')), { status: 422, detail: /unknown aggregate "everything"/ });
