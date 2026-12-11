@@ -1049,6 +1049,17 @@ test('a step follows the last step', async () => {
 const failedDb = (options = {}) =>
   fakeDb({ requests: [requestRow(2, 'mislukt')], steps: STEPS_BY_STATUS.mislukt.map(([sequence, type, status]) => stepRow(2, sequence, type, status, type === 'goedkeuring' ? serviceStep : type === 'afhandeling' ? { ...handlingStep, error: 'Virtuoso said no' } : {})), storedVersions: storedRename(2), ...options });
 
+test('only ABB can retry a failed relationship deletion submitted before the restriction', async () => {
+  const db = failedDb({
+    requests: [requestRow(2, 'mislukt', { aggregate: 'related-organizations' })],
+    storedVersions: storedVersion(2, { operation: 'delete', master: URIS.membership, masterUuid: IDS.membership, type: 'memberships' }),
+  });
+
+  await assert.rejects(() => service(db).apply(sessions.orgA, RID(2)), { status: 403, title: 'Not allowed to delete relationships' });
+  assert.equal(db.updates.length, 0);
+  assert.equal((await service(db).apply(sessions.abb, RID(2))).document.attributes.status, 'afgehandeld');
+});
+
 test('a failed request is applied again from its stored versions (hertoepassing); /apply is its alias, answered with 200', async () => {
   const db = failedDb();
   const { status, document } = await service(db).apply(sessions.orgA, RID(2));
