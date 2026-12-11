@@ -525,13 +525,15 @@ the request waiting (informatievraag, informatieantwoord, betwisting) answers wi
 ## `GET /change-requests/permissions?target=<uuid>`
 
 ```json
-{ "can-edit": true, "can-submit-change-event": true, "can-decide": false, "rules": ["own-organisation"] }
+{ "can-edit": true, "can-submit-change-event": true, "can-delete-relationships": false, "can-decide": false, "rules": ["own-organisation"] }
 ```
 
 The same `canEdit` evaluation the POST runs, so the frontend and the server cannot disagree:
 `can-edit` is whether the session may edit the organisation, `can-submit-change-event` whether it
 may register a veranderingsgebeurtenis about it (the same rules today), `rules` names the rule
-that decided (empty when none did, which is a deny). `can-decide` is the `canDecide` evaluation:
+that decided (empty when none did, which is a deny). `can-delete-relationships` uses the
+ABB-only policy that also guards deletes in `related-organizations` requests and retries.
+`can-decide` is the `canDecide` evaluation:
 whether the session approves, rejects and asks for information. 404 when the organisation does
 not exist.
 

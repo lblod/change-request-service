@@ -110,6 +110,7 @@ uuid, requestingOrganisation, fullyCovered }, config }`.
 
 ```js
 export const canEdit = [abbEditsAll, ownOrganisation];                                   // an edit or a change event on an existing organisation
+export const canDeleteRelationships = [abbDeletesRelationships];                       // deletes in a related-organizations edit
 export const canCreate = [abbEditsAll, mayCreateClassification];                         // a new organisation of a classification the actor manages
 export const autoApprove = [editsApplyAtOnce, conflictsWaitForReview, abbAutoApproves];  // edits always; creations and change events only ABB's own, without conflicts
 export const canReapply = [abbEditsAll, requestingOrganisation];                         // hertoepassing
