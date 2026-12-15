@@ -532,7 +532,8 @@ The same `canEdit` evaluation the POST runs, so the frontend and the server cann
 `can-edit` is whether the session may edit the organisation, `can-submit-change-event` whether it
 may register a veranderingsgebeurtenis about it (the same rules today), `rules` names the rule
 that decided (empty when none did, which is a deny). `can-delete-relationships` uses the
-ABB-only policy that also guards deletes in `related-organizations` requests and retries.
+ABB-only policy that guards deletes and changes to the organisations linked by a saved
+membership in `related-organizations` requests and retries.
 `can-decide` is the `canDecide` evaluation:
 whether the session approves, rejects and asks for information. 404 when the organisation does
 not exist.

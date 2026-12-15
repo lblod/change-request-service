@@ -1088,6 +1088,25 @@ test('only ABB can retry a failed relationship deletion submitted before the res
   assert.equal((await service(db).apply(sessions.abb, RID(2))).document.attributes.status, 'afgehandeld');
 });
 
+test('only ABB can retry a failed reassignment of a saved membership', async () => {
+  const db = failedDb({
+    requests: [requestRow(2, 'mislukt', { aggregate: 'related-organizations' })],
+    storedVersions: storedVersion(2, {
+      master: URIS.membership,
+      masterUuid: IDS.membership,
+      type: 'memberships',
+      keys: [{ predicate: `${NS.org}member`, base: [uri(URIS.org)], proposed: [uri(URIS.orgB)] }],
+    }),
+  });
+
+  await assert.rejects(() => service(db).apply(sessions.orgA, RID(2)), {
+    status: 403,
+    title: 'Not allowed to change the organisations of a saved relationship',
+  });
+  assert.equal(db.updates.length, 0);
+  assert.equal((await service(db).apply(sessions.abb, RID(2))).document.attributes.status, 'afgehandeld');
+});
+
 test('a failed request is applied again from its stored versions (hertoepassing); /apply is its alias, answered with 200', async () => {
   const db = failedDb();
   const { status, document } = await service(db).apply(sessions.orgA, RID(2));
