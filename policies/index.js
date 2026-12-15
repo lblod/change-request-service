@@ -15,7 +15,7 @@ import {
 
 // Who may submit an edit or a change-event request on an organisation that exists.
 export const canEdit = [abbEditsAll, ownOrganisation];
-// Who may delete a membership or its period in a related-organizations edit.
+// Who may delete a membership or its period, or change which organisations a saved membership links.
 export const canDeleteRelationships = [abbDeletesRelationships];
 // Who may request a new organisation of the classification the request proposes.
 export const canCreate = [abbEditsAll, mayCreateClassification];

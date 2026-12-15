@@ -24,7 +24,7 @@ export const ownOrganisation = async (ctx) => (ctx.target && !ctx.target.pending
 /** ABB (config.abbUri) edits everything and requests any organisation. */
 export const abbEditsAll = async (ctx) => (ctx.actor.uri === ctx.config.abbUri ? 'allow' : undefined);
 
-/** ABB may delete saved relationships. */
+/** ABB may delete saved relationships or change which organisations they link. */
 export const abbDeletesRelationships = async (ctx) => (ctx.actor.uri === ctx.config.abbUri ? 'allow' : undefined);
 
 /**

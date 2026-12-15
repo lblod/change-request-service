@@ -460,6 +460,34 @@ test('only ABB can delete a relationship or its period, including in an edit wit
   assert.equal((await service(db).create(sessions.abb, edit([deleteMembership, deletePeriod]))).document.attributes.status, 'afgehandeld');
 });
 
+test('only ABB can reassign or unlink a saved membership, while an organisation can still edit dates', async () => {
+  const db = fakeDb({ master: {
+    ...masterState(),
+    [`${URIS.membership} ${NS.org}member`]: [uri(URIS.org)],
+    [`${URIS.membership} ${NS.org}organization`]: [uri(URIS.orgB)],
+  } });
+  const membershipUpdate = (name, data) => ({
+    op: 'update',
+    data: { type: 'memberships', id: IDS.membership, relationships: { [name]: { data } } },
+  });
+  const dateUpdate = { op: 'update', data: { type: 'periods-of-time', id: IDS.period, attributes: { 'end-date': '2026-11-03' } } };
+  const reassignment = membershipUpdate('member', { type: 'organizations', id: IDS.abb });
+  const unlink = membershipUpdate('organization', null);
+  const edit = (operations) => body(IDS.org, 'related-organizations', operations);
+
+  for (const change of [reassignment, unlink]) {
+    await assert.rejects(() => service(db).create(sessions.orgA, edit([change, dateUpdate])), {
+      status: 403,
+      title: 'Not allowed to change the organisations of a saved relationship',
+    });
+  }
+  assert.equal(db.updates.length, 0);
+
+  const unchanged = membershipUpdate('member', { type: 'organizations', id: IDS.org });
+  assert.equal((await service(db).create(sessions.orgA, edit([unchanged, dateUpdate]))).document.attributes.status, 'afgehandeld');
+  assert.equal((await service(db).create(sessions.abb, edit([reassignment]))).document.attributes.status, 'afgehandeld');
+});
+
 test('an unknown target is a 404, an unknown aggregate or a bad document a 422', async () => {
   await assert.rejects(() => service(fakeDb()).create(sessions.orgA, body('ffffffff-ffff-4fff-8fff-ffffffffffff')), { status: 404 });
   await assert.rejects(() => service(fakeDb()).create(sessions.orgA, body(IDS.org, 'everything')), { status: 422, detail: /unknown aggregate "everything"/ });
