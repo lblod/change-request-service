@@ -472,7 +472,7 @@ The same creation submitted by a gemeente, waiting for ABB:
 | `informatieantwoord` | `informatie-gevraagd` | `ingediend` | `canReply`: the requesting organisation | required: the answer |
 | `betwisting` | `afgekeurd` | `ingediend` | `canReply`: the requesting organisation | required: why the rejection is contested |
 | `intrekking` | `ingediend`, `informatie-gevraagd`, `mislukt` | `ingetrokken` | `canWithdraw`: ABB, the requesting organisation | optional |
-| `hertoepassing` | `mislukt` | `afgehandeld`, or `mislukt` | `canReapply`: ABB, the requesting organisation | optional |
+| `hertoepassing` | `mislukt` | `afgehandeld`, or `mislukt` | `canReapply`: ABB, the requesting organisation. Relationship deletes and reassignments additionally require `canDeleteRelationships` (ABB only). | optional |
 
 - `indiening` is only the first step of `POST /change-requests`; `afhandeling` is the service's
   (it follows every goedkeuring); `wijziging` is reserved: a pending request is answered,
@@ -525,13 +525,16 @@ the request waiting (informatievraag, informatieantwoord, betwisting) answers wi
 ## `GET /change-requests/permissions?target=<uuid>`
 
 ```json
-{ "can-edit": true, "can-submit-change-event": true, "can-decide": false, "rules": ["own-organisation"] }
+{ "can-edit": true, "can-submit-change-event": true, "can-delete-relationships": false, "can-decide": false, "rules": ["own-organisation"] }
 ```
 
 The same `canEdit` evaluation the POST runs, so the frontend and the server cannot disagree:
 `can-edit` is whether the session may edit the organisation, `can-submit-change-event` whether it
 may register a veranderingsgebeurtenis about it (the same rules today), `rules` names the rule
-that decided (empty when none did, which is a deny). `can-decide` is the `canDecide` evaluation:
+that decided (empty when none did, which is a deny). `can-delete-relationships` uses the
+ABB-only policy that guards deletes and changes to the organisations linked by a saved
+membership in `related-organizations` requests and retries.
+`can-decide` is the `canDecide` evaluation:
 whether the session approves, rejects and asks for information. 404 when the organisation does
 not exist.
 

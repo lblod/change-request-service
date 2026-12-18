@@ -444,6 +444,50 @@ test('ABB edits another organisation', async () => {
   assert.ok(db.updates[1].includes(`<${URIS.orgB}> dct:modified`));
 });
 
+test('only ABB can delete a relationship or its period, including in an edit with other changes', async () => {
+  const db = fakeDb();
+  const update = { op: 'update', data: { type: 'periods-of-time', id: IDS.period, attributes: { 'end-date': '2026-11-03' } } };
+  const deleteMembership = { op: 'delete', data: { type: 'memberships', id: IDS.membership } };
+  const deletePeriod = { op: 'delete', data: { type: 'periods-of-time', id: IDS.period } };
+  const edit = (operations) => body(IDS.org, 'related-organizations', operations);
+
+  for (const operations of [[deleteMembership, update], [deletePeriod]]) {
+    await assert.rejects(() => service(db).create(sessions.orgA, edit(operations)), { status: 403, title: 'Not allowed to delete relationships' });
+  }
+  assert.equal(db.updates.length, 0);
+
+  assert.equal((await service(db).create(sessions.orgA, edit([update]))).document.attributes.status, 'afgehandeld');
+  assert.equal((await service(db).create(sessions.abb, edit([deleteMembership, deletePeriod]))).document.attributes.status, 'afgehandeld');
+});
+
+test('only ABB can reassign or unlink a saved membership, while an organisation can still edit dates', async () => {
+  const db = fakeDb({ master: {
+    ...masterState(),
+    [`${URIS.membership} ${NS.org}member`]: [uri(URIS.org)],
+    [`${URIS.membership} ${NS.org}organization`]: [uri(URIS.orgB)],
+  } });
+  const membershipUpdate = (name, data) => ({
+    op: 'update',
+    data: { type: 'memberships', id: IDS.membership, relationships: { [name]: { data } } },
+  });
+  const dateUpdate = { op: 'update', data: { type: 'periods-of-time', id: IDS.period, attributes: { 'end-date': '2026-11-03' } } };
+  const reassignment = membershipUpdate('member', { type: 'organizations', id: IDS.abb });
+  const unlink = membershipUpdate('organization', null);
+  const edit = (operations) => body(IDS.org, 'related-organizations', operations);
+
+  for (const change of [reassignment, unlink]) {
+    await assert.rejects(() => service(db).create(sessions.orgA, edit([change, dateUpdate])), {
+      status: 403,
+      title: 'Not allowed to change the organisations of a saved relationship',
+    });
+  }
+  assert.equal(db.updates.length, 0);
+
+  const unchanged = membershipUpdate('member', { type: 'organizations', id: IDS.org });
+  assert.equal((await service(db).create(sessions.orgA, edit([unchanged, dateUpdate]))).document.attributes.status, 'afgehandeld');
+  assert.equal((await service(db).create(sessions.abb, edit([reassignment]))).document.attributes.status, 'afgehandeld');
+});
+
 test('an unknown target is a 404, an unknown aggregate or a bad document a 422', async () => {
   await assert.rejects(() => service(fakeDb()).create(sessions.orgA, body('ffffffff-ffff-4fff-8fff-ffffffffffff')), { status: 404 });
   await assert.rejects(() => service(fakeDb()).create(sessions.orgA, body(IDS.org, 'everything')), { status: 422, detail: /unknown aggregate "everything"/ });
@@ -458,9 +502,9 @@ test('an unknown target is a 404, an unknown aggregate or a bad document a 422',
 });
 
 test('permissions answer with the deciding rule, the same evaluation as the POST; without a target, what the session may request', async () => {
-  assert.deepEqual(await service(fakeDb()).permissions(sessions.orgA, IDS.org), { 'can-edit': true, 'can-submit-change-event': true, 'can-decide': false, rules: ['own-organisation'] });
-  assert.deepEqual(await service(fakeDb()).permissions(sessions.orgA, IDS.orgB), { 'can-edit': false, 'can-submit-change-event': false, 'can-decide': false, rules: [] });
-  assert.deepEqual(await service(fakeDb()).permissions(sessions.abb, IDS.orgB), { 'can-edit': true, 'can-submit-change-event': true, 'can-decide': true, rules: ['abb-edits-all'] });
+  assert.deepEqual(await service(fakeDb()).permissions(sessions.orgA, IDS.org), { 'can-edit': true, 'can-submit-change-event': true, 'can-delete-relationships': false, 'can-decide': false, rules: ['own-organisation'] });
+  assert.deepEqual(await service(fakeDb()).permissions(sessions.orgA, IDS.orgB), { 'can-edit': false, 'can-submit-change-event': false, 'can-delete-relationships': false, 'can-decide': false, rules: [] });
+  assert.deepEqual(await service(fakeDb()).permissions(sessions.abb, IDS.orgB), { 'can-edit': true, 'can-submit-change-event': true, 'can-delete-relationships': true, 'can-decide': true, rules: ['abb-edits-all'] });
   await assert.rejects(() => service(fakeDb()).permissions(sessions.orgA, 'ffffffff-ffff-4fff-8fff-ffffffffffff'), { status: 404 });
   const gemeente = await service(fakeDb()).permissions(sessions.orgA, undefined);
   assert.deepEqual(gemeente, { 'can-create': config.creatableClassifications[URIS.gemeenteCode], 'can-decide': false });
@@ -1032,6 +1076,36 @@ test('a step follows the last step', async () => {
 
 const failedDb = (options = {}) =>
   fakeDb({ requests: [requestRow(2, 'mislukt')], steps: STEPS_BY_STATUS.mislukt.map(([sequence, type, status]) => stepRow(2, sequence, type, status, type === 'goedkeuring' ? serviceStep : type === 'afhandeling' ? { ...handlingStep, error: 'Virtuoso said no' } : {})), storedVersions: storedRename(2), ...options });
+
+test('only ABB can retry a failed relationship deletion submitted before the restriction', async () => {
+  const db = failedDb({
+    requests: [requestRow(2, 'mislukt', { aggregate: 'related-organizations' })],
+    storedVersions: storedVersion(2, { operation: 'delete', master: URIS.membership, masterUuid: IDS.membership, type: 'memberships' }),
+  });
+
+  await assert.rejects(() => service(db).apply(sessions.orgA, RID(2)), { status: 403, title: 'Not allowed to delete relationships' });
+  assert.equal(db.updates.length, 0);
+  assert.equal((await service(db).apply(sessions.abb, RID(2))).document.attributes.status, 'afgehandeld');
+});
+
+test('only ABB can retry a failed reassignment of a saved membership', async () => {
+  const db = failedDb({
+    requests: [requestRow(2, 'mislukt', { aggregate: 'related-organizations' })],
+    storedVersions: storedVersion(2, {
+      master: URIS.membership,
+      masterUuid: IDS.membership,
+      type: 'memberships',
+      keys: [{ predicate: `${NS.org}member`, base: [uri(URIS.org)], proposed: [uri(URIS.orgB)] }],
+    }),
+  });
+
+  await assert.rejects(() => service(db).apply(sessions.orgA, RID(2)), {
+    status: 403,
+    title: 'Not allowed to change the organisations of a saved relationship',
+  });
+  assert.equal(db.updates.length, 0);
+  assert.equal((await service(db).apply(sessions.abb, RID(2))).document.attributes.status, 'afgehandeld');
+});
 
 test('a failed request is applied again from its stored versions (hertoepassing); /apply is its alias, answered with 200', async () => {
   const db = failedDb();
