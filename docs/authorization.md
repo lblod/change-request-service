@@ -110,7 +110,7 @@ uuid, requestingOrganisation, fullyCovered }, config }`.
 
 ```js
 export const canEdit = [abbEditsAll, ownOrganisation];                                   // an edit or a change event on an existing organisation
-export const canDeleteRelationships = [abbDeletesRelationships];                       // deletes and reassignment of saved relationships
+export const canDeleteRelationships = [abbDeletesRelationships];                       // deletes, reassignment and role changes of saved relationships
 export const canCreate = [abbEditsAll, mayCreateClassification];                         // a new organisation of a classification the actor manages
 export const autoApprove = [editsApplyAtOnce, conflictsWaitForReview, abbAutoApproves];  // edits always; creations and change events only ABB's own, without conflicts
 export const canReapply = [abbEditsAll, requestingOrganisation];                         // hertoepassing
@@ -129,7 +129,7 @@ export const supersede = [supersededByOwnRequest];                              
   allows that (ABB's `abbEditsAll`) lets the session request every classification of
   `registration.types`.
 - `canDeleteRelationships` is required for deleting a membership or its period, or changing the
-  organisations linked by a saved membership in a `related-organizations` edit. The service
+  organisations or the role of a saved membership in a `related-organizations` edit. The service
   checks it at submission and on hertoepassing.
 - `mayCreateClassification` reads `creatableClassifications` of the configuration: the
   classification of the acting organisation maps to the classifications it may request ("Wie
