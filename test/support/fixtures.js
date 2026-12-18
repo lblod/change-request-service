@@ -65,6 +65,9 @@ export const IDS = {
   oldContact: 'c0ffee12-3456-4789-8abc-def012345678',
   membership: '22222222-2222-4222-8222-222222222222',
   period: '33333333-3333-4333-8333-333333333333',
+  // two membership roles
+  role: 'e79abb70-ea8b-470e-b46b-191a70fa91b6',
+  otherRole: '01794d4a-f3aa-45cc-969c-7bc73320c503',
   kboIdentifier: '1d3f5a7c-9e0b-4d2f-8a4c-6e8a0c2e4a6c',
   structuredKbo: '2e4a6c8e-0b1d-4f3a-9c5e-7a9c1e3a5c7e',
   // organisation B's primary site and its address: not part of A's aggregate
@@ -89,6 +92,8 @@ export const URIS = {
   oldContact: `http://data.lblod.info/id/contact-punten/${IDS.oldContact}`,
   membership: `http://data.lblod.info/id/lidmaatschappen/${IDS.membership}`,
   period: `http://data.lblod.info/id/periodes/${IDS.period}`,
+  role: `http://lblod.data.gift/concepts/${IDS.role}`,
+  otherRole: `http://lblod.data.gift/concepts/${IDS.otherRole}`,
   kboIdentifier: `http://data.lblod.info/id/identificatoren/${IDS.kboIdentifier}`,
   structuredKbo: `http://data.lblod.info/id/gestructureerdeIdentificatoren/${IDS.structuredKbo}`,
   siteB: `http://data.lblod.info/id/vestigingen/${IDS.siteB}`,
@@ -121,6 +126,8 @@ export const resources = new Map([
   [IDS.oldContact, { uri: URIS.oldContact, classes: [`${NS.schema}ContactPoint`] }],
   [IDS.membership, { uri: URIS.membership, classes: [model.get('memberships').class] }],
   [IDS.period, { uri: URIS.period, classes: [model.get('periods-of-time').class] }],
+  [IDS.role, { uri: URIS.role, classes: [model.get('membership-roles').class] }],
+  [IDS.otherRole, { uri: URIS.otherRole, classes: [model.get('membership-roles').class] }],
   [IDS.kboIdentifier, { uri: URIS.kboIdentifier, classes: [`${NS.adms}Identifier`] }],
   [IDS.structuredKbo, { uri: URIS.structuredKbo, classes: [`${NS.generiek}GestructureerdeIdentificator`] }],
   [IDS.siteB, { uri: URIS.siteB, classes: [`${NS.org}Site`] }],

@@ -478,7 +478,7 @@ test('only ABB can reassign or unlink a saved membership, while an organisation 
   for (const change of [reassignment, unlink]) {
     await assert.rejects(() => service(db).create(sessions.orgA, edit([change, dateUpdate])), {
       status: 403,
-      title: 'Not allowed to change the organisations of a saved relationship',
+      title: 'Not allowed to change the organisations or the role of a saved relationship',
     });
   }
   assert.equal(db.updates.length, 0);
@@ -486,6 +486,69 @@ test('only ABB can reassign or unlink a saved membership, while an organisation 
   const unchanged = membershipUpdate('member', { type: 'organizations', id: IDS.org });
   assert.equal((await service(db).create(sessions.orgA, edit([unchanged, dateUpdate]))).document.attributes.status, 'afgehandeld');
   assert.equal((await service(db).create(sessions.abb, edit([reassignment]))).document.attributes.status, 'afgehandeld');
+});
+
+const ROLE = () => model.relationship('memberships', 'role').predicate;
+/** A saved membership of the fixture organisation with organisation B, in the given role. */
+const savedMembership = (role = URIS.role) => fakeDb({ master: {
+  ...masterState(),
+  [`${URIS.membership} ${NS.org}member`]: [uri(URIS.org)],
+  [`${URIS.membership} ${NS.org}organization`]: [uri(URIS.orgB)],
+  [`${URIS.membership} ${ROLE()}`]: [uri(role)],
+} });
+
+test('only ABB can change the role of a saved membership; a role carried as it is changes nothing', async () => {
+  const db = savedMembership();
+  const roleUpdate = (id) => ({ op: 'update', data: { type: 'memberships', id: IDS.membership, relationships: { role: { data: { type: 'membership-roles', id } } } } });
+  const dateUpdate = { op: 'update', data: { type: 'periods-of-time', id: IDS.period, attributes: { 'end-date': '2026-11-03' } } };
+  const edit = (operations) => body(IDS.org, 'related-organizations', operations);
+
+  await assert.rejects(() => service(db).create(sessions.orgA, edit([roleUpdate(IDS.otherRole), dateUpdate])), {
+    status: 403,
+    title: 'Not allowed to change the organisations or the role of a saved relationship',
+  });
+  assert.equal(db.updates.length, 0);
+
+  assert.equal((await service(db).create(sessions.orgA, edit([roleUpdate(IDS.role), dateUpdate]))).document.attributes.status, 'afgehandeld');
+  assert.equal((await service(db).create(sessions.abb, edit([roleUpdate(IDS.otherRole)]))).document.attributes.status, 'afgehandeld');
+});
+
+test('a membership needs a role: a create without one, or an update that clears it, is a 422, for ABB too', async () => {
+  const db = savedMembership();
+  const edit = (operations) => body(IDS.org, 'related-organizations', operations);
+  const create = (relationships) => [
+    { op: 'create', data: { type: 'periods-of-time', lid: 'p1', attributes: { 'start-date': '2020-01-01' } } },
+    {
+      op: 'create',
+      data: {
+        type: 'memberships',
+        lid: 'm1',
+        relationships: {
+          member: { data: { type: 'organizations', id: IDS.org } },
+          organization: { data: { type: 'organizations', id: IDS.orgB } },
+          during: { data: { type: 'periods-of-time', lid: 'p1' } },
+          ...relationships,
+        },
+      },
+    },
+  ];
+  const clear = { op: 'update', data: { type: 'memberships', id: IDS.membership, relationships: { role: { data: null } } } };
+  const created = { status: 422, detail: 'a membership needs a role', pointer: '/data/attributes/operations/1/data/relationships/role' };
+
+  for (const session of [sessions.orgA, sessions.abb]) {
+    await assert.rejects(() => service(db).create(session, edit(create({}))), created);
+    await assert.rejects(() => service(db).create(session, edit(create({ role: { data: null } }))), created);
+    await assert.rejects(() => service(db).create(session, edit([clear])), {
+      status: 422,
+      detail: 'a membership needs a role',
+      pointer: '/data/attributes/operations/0/data/relationships/role',
+    });
+  }
+  assert.equal(db.updates.length, 0);
+
+  const { document } = await service(db).create(sessions.orgA, edit(create({ role: { data: { type: 'membership-roles', id: IDS.role } } })));
+  assert.equal(document.attributes.status, 'afgehandeld');
+  assert.ok(db.updates.some((update) => update.includes(`<${URIS.role}>`)), 'the role is written');
 });
 
 test('an unknown target is a 404, an unknown aggregate or a bad document a 422', async () => {
@@ -1101,7 +1164,26 @@ test('only ABB can retry a failed reassignment of a saved membership', async () 
 
   await assert.rejects(() => service(db).apply(sessions.orgA, RID(2)), {
     status: 403,
-    title: 'Not allowed to change the organisations of a saved relationship',
+    title: 'Not allowed to change the organisations or the role of a saved relationship',
+  });
+  assert.equal(db.updates.length, 0);
+  assert.equal((await service(db).apply(sessions.abb, RID(2))).document.attributes.status, 'afgehandeld');
+});
+
+test('only ABB can retry a failed role change of a saved membership', async () => {
+  const db = failedDb({
+    requests: [requestRow(2, 'mislukt', { aggregate: 'related-organizations' })],
+    storedVersions: storedVersion(2, {
+      master: URIS.membership,
+      masterUuid: IDS.membership,
+      type: 'memberships',
+      keys: [{ predicate: ROLE(), base: [uri(URIS.role)], proposed: [uri(URIS.otherRole)] }],
+    }),
+  });
+
+  await assert.rejects(() => service(db).apply(sessions.orgA, RID(2)), {
+    status: 403,
+    title: 'Not allowed to change the organisations or the role of a saved relationship',
   });
   assert.equal(db.updates.length, 0);
   assert.equal((await service(db).apply(sessions.abb, RID(2))).document.attributes.status, 'afgehandeld');

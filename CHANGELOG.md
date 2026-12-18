@@ -5,6 +5,7 @@
 - Only ABB may delete saved relationships or their periods, or change which organisations a saved relationship connects, including when retrying a failed request. The organisation permissions endpoint exposes this as `can-delete-relationships`.
 - A record may link an organisation that is not the target, and only link it: an organisation is never part of another organisation's aggregate, so only its existence is checked (a membership's `member`, a merger's result), while an organisation document is still only ever the target. The `related-organizations` aggregate relies on this to link its memberships.
 - An edit reaches the records that store their link to the organisation: the reachability query follows a membership's `org:member`/`org:organization`, a change event's `org:originalOrganization`/`org:resultingOrganization` and a result's `ext:resultingOrganization` from the organisation to the record, and an aggregate's new `reverse` field adds the inverse of a link between its own records (`decision-activities.gives-cause-to`, from a decision to its activity). An edit of an existing membership, period, change event or decision activity therefore finds its records instead of answering 422.
+- A membership has a role: a `related-organizations` request that creates one without a role, or clears the role of one, is a 422, also for ABB (the related-organisations pages read the role of every row). Only ABB changes the role of a saved membership, as with its organisations: 403 for anyone else, also on a hertoepassing.
 
 ## 0.2.0
 

@@ -261,6 +261,8 @@ the request, which ABB overrides knowingly or not at all (see the steps).
   from its change event); an orphan is a 422. A create that names records on an inverse
   relationship (`result-from` of a change-event result) is named by them on the forward side in
   the same request (`results` of the change event); the service writes the forward triple only.
+- **A membership has a role.** A membership created without `role`, or an update that clears it,
+  is a 422, for ABB too: the related-organisations pages read the role of every row.
 - **KBO numbers.** An identifier named after a KBO number is named exactly `KBO nummer`. Its
   structured identifier's `local-id` is kept as ten digits: dots, spaces and a `BE` prefix go, a
   number of nine digits gets its leading 0, anything else is a 422. A creation needs one, unless
@@ -472,7 +474,7 @@ The same creation submitted by a gemeente, waiting for ABB:
 | `informatieantwoord` | `informatie-gevraagd` | `ingediend` | `canReply`: the requesting organisation | required: the answer |
 | `betwisting` | `afgekeurd` | `ingediend` | `canReply`: the requesting organisation | required: why the rejection is contested |
 | `intrekking` | `ingediend`, `informatie-gevraagd`, `mislukt` | `ingetrokken` | `canWithdraw`: ABB, the requesting organisation | optional |
-| `hertoepassing` | `mislukt` | `afgehandeld`, or `mislukt` | `canReapply`: ABB, the requesting organisation. Relationship deletes and reassignments additionally require `canDeleteRelationships` (ABB only). | optional |
+| `hertoepassing` | `mislukt` | `afgehandeld`, or `mislukt` | `canReapply`: ABB, the requesting organisation. Relationship deletes, reassignments and role changes additionally require `canDeleteRelationships` (ABB only). | optional |
 
 - `indiening` is only the first step of `POST /change-requests`; `afhandeling` is the service's
   (it follows every goedkeuring); `wijziging` is reserved: a pending request is answered,
@@ -532,7 +534,7 @@ The same `canEdit` evaluation the POST runs, so the frontend and the server cann
 `can-edit` is whether the session may edit the organisation, `can-submit-change-event` whether it
 may register a veranderingsgebeurtenis about it (the same rules today), `rules` names the rule
 that decided (empty when none did, which is a deny). `can-delete-relationships` uses the
-ABB-only policy that guards deletes and changes to the organisations linked by a saved
+ABB-only policy that guards deletes and changes to the organisations or the role of a saved
 membership in `related-organizations` requests and retries.
 `can-decide` is the `canDecide` evaluation:
 whether the session approves, rejects and asks for information. 404 when the organisation does
