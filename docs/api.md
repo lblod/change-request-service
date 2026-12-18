@@ -472,7 +472,7 @@ The same creation submitted by a gemeente, waiting for ABB:
 | `informatieantwoord` | `informatie-gevraagd` | `ingediend` | `canReply`: the requesting organisation | required: the answer |
 | `betwisting` | `afgekeurd` | `ingediend` | `canReply`: the requesting organisation | required: why the rejection is contested |
 | `intrekking` | `ingediend`, `informatie-gevraagd`, `mislukt` | `ingetrokken` | `canWithdraw`: ABB, the requesting organisation | optional |
-| `hertoepassing` | `mislukt` | `afgehandeld`, or `mislukt` | `canReapply`: ABB, the requesting organisation | optional |
+| `hertoepassing` | `mislukt` | `afgehandeld`, or `mislukt` | `canReapply`: ABB, the requesting organisation. Relationship deletes and reassignments additionally require `canDeleteRelationships` (ABB only). | optional |
 
 - `indiening` is only the first step of `POST /change-requests`; `afhandeling` is the service's
   (it follows every goedkeuring); `wijziging` is reserved: a pending request is answered,
